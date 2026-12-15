@@ -1,0 +1,381 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Редактор HTML / CSS / JS</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body { display: flex; flex-direction: column; font-family: system-ui, Arial, sans-serif; background: #1e1f26; color: #eee; }
+  header { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 8px 12px; background: #2a2c36; }
+  header h1 { font-size: 16px; margin: 0 auto 0 0; }
+  button { background: #4c8bf5; color: #fff; border: 0; border-radius: 6px; padding: 7px 12px; font-size: 14px; cursor: pointer; }
+  button.light { background: #444857; }
+  button:hover { filter: brightness(1.12); }
+  main { flex: 1; display: flex; min-height: 0; }
+  .left, .right { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+  .tabs { display: flex; overflow-x: auto; background: #2a2c36; }
+  .tab { padding: 8px 16px; background: transparent; border-radius: 0; color: #aaa; white-space: nowrap; }
+  .tab.active { background: #1e1f26; color: #fff; box-shadow: inset 0 -2px #4c8bf5; }
+  textarea { flex: 1; width: 100%; resize: none; border: 0; outline: none; padding: 12px; background: #1e1f26; color: #e8e8e8;
+    font: 14px/1.5 Consolas, "Courier New", monospace; tab-size: 2; white-space: pre; overflow: auto; }
+  .right { border-left: 1px solid #333; background: #fff; }
+  .pbar { display: flex; gap: 8px; align-items: center; padding: 6px 10px; background: #2a2c36; }
+  .pbar span { color: #aaa; font-size: 14px; }
+  .pbar select { background: #444857; color: #fff; border: 0; border-radius: 6px; padding: 6px 8px; font-size: 14px; margin-right: auto; }
+  iframe { flex: 1; width: 100%; border: 0; background: #fff; }
+  body.full .right { position: fixed; inset: 0; z-index: 10; border: 0; }
+  #modal { position: fixed; inset: 0; z-index: 100; background: rgba(0,0,0,.6); display: flex; align-items: center; justify-content: center; padding: 16px; }
+  #modal[hidden] { display: none; }
+  #modal .box { background: #2a2c36; border-radius: 10px; padding: 18px; width: 100%; max-width: 420px; }
+  #modal p { margin: 0 0 12px; white-space: pre-line; line-height: 1.4; }
+  #modal input { width: 100%; padding: 8px; margin-bottom: 12px; border-radius: 6px; border: 1px solid #555; background: #1e1f26; color: #fff; font-size: 15px; }
+  #modal .mb { display: flex; gap: 8px; justify-content: flex-end; }
+  @media (max-width: 800px) { main { flex-direction: column; } .right { border-left: 0; border-top: 1px solid #333; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>Редактор HTML / CSS / JS</h1>
+  <button class="light" id="add">+ Файл</button>
+  <button class="light" id="rename">Переименовать</button>
+  <button class="light" id="del">Удалить</button>
+  <button class="light" id="import">Загрузить</button>
+  <button class="light" id="dl1">Скачать файл</button>
+  <button id="zip">Скачать всё (ZIP)</button>
+  <button class="light" id="reset">Сбросить</button>
+  <input type="file" id="fileInput" multiple accept=".html,.htm,.css,.js,.zip" hidden>
+</header>
+<main>
+  <section class="left">
+    <div class="tabs" id="tabs"></div>
+    <textarea id="editor" spellcheck="false"></textarea>
+  </section>
+  <section class="right">
+    <div class="pbar">
+      <span>Страница:</span>
+      <select id="pageSelect"></select>
+      <button id="full">На весь экран</button>
+    </div>
+    <iframe id="preview" title="Предпросмотр"></iframe>
+  </section>
+</main>
+
+<div id="modal" hidden>
+  <div class="box">
+    <p id="mText"></p>
+    <input id="mInput" type="text">
+    <div class="mb"><button class="light" id="mCancel">Отмена</button><button id="mOk">ОК</button></div>
+  </div>
+</div>
+
+<script>
+(function () {
+  var DEFAULTS = [
+    { name: 'index.html', text: '<!DOCTYPE html>\n<html lang="ru">\n<head>\n  <meta charset="UTF-8">\n  <title>Главная</title>\n  <link rel="stylesheet" href="style.css">\n</head>\n<body>\n  <nav>\n    <a href="index.html">Главная</a> |\n    <a href="about.html">О нас</a>\n  </nav>\n\n  <h1>Главная страница</h1>\n  <p>Нажми на ссылку «О нас» — откроется вторая страница.</p>\n\n  <script src="script.js"><\/script>\n</body>\n</html>' },
+    { name: 'about.html', text: '<!DOCTYPE html>\n<html lang="ru">\n<head>\n  <meta charset="UTF-8">\n  <title>О нас</title>\n  <link rel="stylesheet" href="style.css">\n</head>\n<body>\n  <nav>\n    <a href="index.html">Главная</a> |\n    <a href="about.html">О нас</a>\n  </nav>\n\n  <h1>О нас</h1>\n  <p>Это вторая страница сайта.</p>\n</body>\n</html>' },
+    { name: 'style.css', text: 'body {\n  font-family: Arial, sans-serif;\n  text-align: center;\n}\n\nh1 {\n  color: tomato;\n}' },
+    { name: 'script.js', text: 'console.log("Привет!");' }
+  ];
+  var KEY = 'simple-editor-v2';
+  var files, active, previewPage;
+
+  var tabsEl = document.getElementById('tabs');
+  var editor = document.getElementById('editor');
+  var preview = document.getElementById('preview');
+  var pageSelect = document.getElementById('pageSelect');
+  var fullBtn = document.getElementById('full');
+
+  function clone(a) { return JSON.parse(JSON.stringify(a)); }
+  function isHtml(n) { return /\.html?$/i.test(n); }
+  function find(n) { for (var i = 0; i < files.length; i++) if (files[i].name === n) return files[i]; return null; }
+  function norm(p) {
+    p = String(p).replace(/^\.?\//, '');
+    try { p = decodeURIComponent(p); } catch (e) {}
+    return p;
+  }
+  function validName(n) { return /^[A-Za-z0-9_\-. ]+\.(html?|css|js)$/i.test(n) && n.indexOf('..') < 0; }
+  var NAME_HINT = 'Имя файла: латинские буквы, цифры, - и _, расширение .html, .css или .js (например, contacts.html)';
+
+  function save() {
+    try { localStorage.setItem(KEY, JSON.stringify({ files: files, active: active, previewPage: previewPage })); } catch (e) {}
+  }
+  function load() {
+    var s = null;
+    try { s = JSON.parse(localStorage.getItem(KEY)); } catch (e) {}
+    if (s && Array.isArray(s.files) && s.files.length) {
+      files = s.files; active = s.active; previewPage = s.previewPage;
+    } else {
+      files = clone(DEFAULTS); active = 'index.html'; previewPage = 'index.html';
+    }
+    if (!find(active)) active = files[0].name;
+  }
+
+  // ---------- Окна (вместо prompt/confirm/alert) ----------
+  var modal = document.getElementById('modal'), mText = document.getElementById('mText'), mInput = document.getElementById('mInput');
+  var mOk = document.getElementById('mOk'), mCancel = document.getElementById('mCancel');
+  function dialog(text, opts) {
+    opts = opts || {};
+    return new Promise(function (resolve) {
+      mText.textContent = text;
+      mInput.hidden = !opts.input;
+      mInput.value = opts.def || '';
+      mCancel.hidden = !!opts.noCancel;
+      modal.hidden = false;
+      (opts.input ? mInput : mOk).focus();
+      function done(v) { modal.hidden = true; mOk.onclick = mCancel.onclick = mInput.onkeydown = null; resolve(v); }
+      mOk.onclick = function () { done(opts.input ? mInput.value : true); };
+      mCancel.onclick = function () { done(opts.input ? null : false); };
+      mInput.onkeydown = function (e) {
+        if (e.key === 'Enter') mOk.onclick(); else if (e.key === 'Escape') mCancel.onclick();
+      };
+    });
+  }
+  function info(text) { return dialog(text, { noCancel: true }); }
+
+  // ---------- Интерфейс ----------
+  function renderTabs() {
+    tabsEl.innerHTML = '';
+    files.forEach(function (f) {
+      var b = document.createElement('button');
+      b.className = 'tab' + (f.name === active ? ' active' : '');
+      b.textContent = f.name;
+      b.addEventListener('click', function () { select(f.name); });
+      tabsEl.appendChild(b);
+    });
+  }
+  function renderSelect() {
+    var pages = files.filter(function (f) { return isHtml(f.name); });
+    if (!find(previewPage) || !isHtml(previewPage)) previewPage = pages.length ? pages[0].name : '';
+    pageSelect.innerHTML = '';
+    pages.forEach(function (f) {
+      var o = document.createElement('option');
+      o.value = o.textContent = f.name;
+      pageSelect.appendChild(o);
+    });
+    pageSelect.value = previewPage;
+  }
+  function select(name) {
+    active = name;
+    editor.value = find(name).text;
+    if (isHtml(name)) previewPage = name;
+    renderTabs(); renderSelect(); update();
+  }
+  function refreshAll() {
+    if (!find(active)) active = files[0].name;
+    editor.value = find(active).text;
+    renderTabs(); renderSelect(); update();
+  }
+
+  // ---------- Предпросмотр ----------
+  var NAV = '<script>document.addEventListener("click",function(e){var a=e.target.closest&&e.target.closest("a");if(!a)return;var h=a.getAttribute("href");if(!h||h.charAt(0)==="#"||/^[a-z][a-z0-9+.-]*:/i.test(h))return;e.preventDefault();parent.postMessage({openPage:h.split("#")[0].split("?")[0]},"*");});<\/script>';
+
+  function msgPage(text) {
+    return '<body style="font-family:Arial,sans-serif;text-align:center;padding:40px;color:#555">' + text + '</body>';
+  }
+  function buildPage() {
+    var page = find(previewPage);
+    if (!page) return msgPage('Нет HTML-страниц. Добавьте файл с расширением .html');
+    var html = page.text;
+    html = html.replace(/<link\b[^>]*>/gi, function (tag) {
+      var m = /href\s*=\s*["']?([^"' >]+)/i.exec(tag);
+      var f = m && /\.css$/i.test(m[1]) ? find(norm(m[1])) : null;
+      return f ? '<style>\n' + f.text + '\n</style>' : tag;
+    });
+    html = html.replace(/<script\b([^>]*)>\s*<\/script>/gi, function (tag, attrs) {
+      var m = /src\s*=\s*["']?([^"' >]+)/i.exec(attrs);
+      var f = m && /\.js$/i.test(m[1]) ? find(norm(m[1])) : null;
+      return f ? '<script>\n' + f.text.replace(/<\/script/gi, '<\\/script') + '\n<\/script>' : tag;
+    });
+    return html + NAV;
+  }
+  function render() { preview.srcdoc = buildPage(); }
+  var timer;
+  function update() {
+    save();
+    clearTimeout(timer);
+    timer = setTimeout(render, 400);
+  }
+
+  window.addEventListener('message', function (e) {
+    if (e.source !== preview.contentWindow || !e.data || typeof e.data.openPage !== 'string') return;
+    var n = norm(e.data.openPage);
+    if (find(n) && isHtml(n)) {
+      previewPage = n; renderSelect(); save(); render();
+    } else {
+      preview.srcdoc = msgPage('Страница «' + n.replace(/</g, '&lt;') + '» не найдена. Проверьте имя файла в ссылке и создайте такой файл.');
+    }
+  });
+  pageSelect.addEventListener('change', function () { previewPage = pageSelect.value; save(); render(); });
+
+  function setFull(on) {
+    document.body.classList.toggle('full', on);
+    fullBtn.textContent = on ? 'Выйти (Esc)' : 'На весь экран';
+  }
+  fullBtn.addEventListener('click', function () { setFull(!document.body.classList.contains('full')); });
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape') setFull(false); });
+
+  // ---------- Редактор ----------
+  editor.addEventListener('input', function () { find(active).text = editor.value; update(); });
+  editor.addEventListener('keydown', function (e) {
+    if (e.key === 'Tab') {
+      e.preventDefault();
+      var s = editor.selectionStart;
+      editor.value = editor.value.slice(0, s) + '  ' + editor.value.slice(editor.selectionEnd);
+      editor.selectionStart = editor.selectionEnd = s + 2;
+      find(active).text = editor.value; update();
+    }
+  });
+
+  // ---------- Файлы ----------
+  document.getElementById('add').addEventListener('click', async function () {
+    var n = await dialog('Имя нового файла (например, contacts.html):', { input: true, def: 'page.html' });
+    if (n === null) return;
+    n = n.trim();
+    if (!validName(n)) { await info(NAME_HINT); return; }
+    if (find(n)) { await info('Файл с таким именем уже есть'); return; }
+    files.push({ name: n, text: isHtml(n) ? '<!DOCTYPE html>\n<html lang="ru">\n<head>\n  <meta charset="UTF-8">\n  <title>Страница</title>\n  <link rel="stylesheet" href="style.css">\n</head>\n<body>\n  \n</body>\n</html>' : '' });
+    select(n);
+  });
+  document.getElementById('rename').addEventListener('click', async function () {
+    var n = await dialog('Новое имя файла (ссылки на него в других файлах нужно поправить самим):', { input: true, def: active });
+    if (n === null) return;
+    n = n.trim();
+    if (n === active) return;
+    if (!validName(n)) { await info(NAME_HINT); return; }
+    if (find(n)) { await info('Файл с таким именем уже есть'); return; }
+    var wasPreview = previewPage === active;
+    find(active).name = n;
+    active = n;
+    if (wasPreview) previewPage = n;
+    refreshAll();
+  });
+  document.getElementById('del').addEventListener('click', async function () {
+    if (active === 'index.html') { await info('index.html — главная страница, её удалять нельзя'); return; }
+    if (!(await dialog('Удалить файл ' + active + '?'))) return;
+    files = files.filter(function (f) { return f.name !== active; });
+    active = files[0].name;
+    refreshAll();
+  });
+  document.getElementById('reset').addEventListener('click', async function () {
+    if (!(await dialog('Удалить все свои файлы и вернуть начальный пример?'))) return;
+    files = clone(DEFAULTS); active = 'index.html'; previewPage = 'index.html';
+    refreshAll();
+  });
+
+  // ---------- Скачивание ----------
+  function download(name, blob) {
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = name;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(function () { URL.revokeObjectURL(a.href); }, 1000);
+  }
+  document.getElementById('dl1').addEventListener('click', function () {
+    download(active, new Blob([find(active).text], { type: 'text/plain;charset=utf-8' }));
+  });
+
+  var crcTable = (function () {
+    var t = [], c, n, k;
+    for (n = 0; n < 256; n++) { c = n; for (k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; }
+    return t;
+  })();
+  function crc32(data) {
+    var c = 0xFFFFFFFF;
+    for (var i = 0; i < data.length; i++) c = crcTable[(c ^ data[i]) & 0xFF] ^ (c >>> 8);
+    return (c ^ 0xFFFFFFFF) >>> 0;
+  }
+  function makeZip(list) {
+    var enc = new TextEncoder(), chunks = [], central = [], offset = 0;
+    list.forEach(function (f) {
+      var name = enc.encode(f.name), data = enc.encode(f.text), crc = crc32(data);
+      var lh = new DataView(new ArrayBuffer(30));
+      lh.setUint32(0, 0x04034b50, true); lh.setUint16(4, 20, true); lh.setUint16(6, 0x0800, true);
+      lh.setUint16(12, 0x21, true);
+      lh.setUint32(14, crc, true); lh.setUint32(18, data.length, true); lh.setUint32(22, data.length, true);
+      lh.setUint16(26, name.length, true);
+      chunks.push(new Uint8Array(lh.buffer), name, data);
+      var ch = new DataView(new ArrayBuffer(46));
+      ch.setUint32(0, 0x02014b50, true); ch.setUint16(4, 20, true); ch.setUint16(6, 20, true); ch.setUint16(8, 0x0800, true);
+      ch.setUint16(14, 0x21, true);
+      ch.setUint32(16, crc, true); ch.setUint32(20, data.length, true); ch.setUint32(24, data.length, true);
+      ch.setUint16(28, name.length, true); ch.setUint32(42, offset, true);
+      central.push(new Uint8Array(ch.buffer), name);
+      offset += 30 + name.length + data.length;
+    });
+    var centralSize = central.reduce(function (s, p) { return s + p.length; }, 0);
+    var end = new DataView(new ArrayBuffer(22));
+    end.setUint32(0, 0x06054b50, true); end.setUint16(8, list.length, true); end.setUint16(10, list.length, true);
+    end.setUint32(12, centralSize, true); end.setUint32(16, offset, true);
+    return new Blob(chunks.concat(central, [new Uint8Array(end.buffer)]), { type: 'application/zip' });
+  }
+  document.getElementById('zip').addEventListener('click', function () {
+    download('project.zip', makeZip(files));
+  });
+
+  // ---------- Загрузка ----------
+  async function readZip(buf) {
+    var dv = new DataView(buf), u8 = new Uint8Array(buf), dec = new TextDecoder(), out = [], skipped = 0, i;
+    for (i = buf.byteLength - 22; i >= 0; i--) if (dv.getUint32(i, true) === 0x06054b50) break;
+    if (i < 0) throw new Error('bad zip');
+    var count = dv.getUint16(i + 10, true), p = dv.getUint32(i + 16, true);
+    for (var n = 0; n < count; n++) {
+      if (dv.getUint32(p, true) !== 0x02014b50) break;
+      var method = dv.getUint16(p + 10, true), csize = dv.getUint32(p + 20, true);
+      var nl = dv.getUint16(p + 28, true), el = dv.getUint16(p + 30, true), cl = dv.getUint16(p + 32, true);
+      var off = dv.getUint32(p + 42, true);
+      var full = dec.decode(u8.subarray(p + 46, p + 46 + nl));
+      p += 46 + nl + el + cl;
+      if (full.slice(-1) === '/') continue;
+      var base = full.split('/').pop();
+      if (full.indexOf('__MACOSX') === 0 || base.indexOf('._') === 0) continue;
+      if (!/\.(html?|css|js)$/i.test(base)) { skipped++; continue; }
+      var start = off + 30 + dv.getUint16(off + 26, true) + dv.getUint16(off + 28, true);
+      var raw = u8.subarray(start, start + csize), bytes;
+      if (method === 0) bytes = raw;
+      else if (method === 8) bytes = new Uint8Array(await new Response(new Blob([raw]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer());
+      else { skipped++; continue; }
+      out.push({ name: base, text: dec.decode(bytes) });
+    }
+    return { files: out, skipped: skipped };
+  }
+  var fileInput = document.getElementById('fileInput');
+  document.getElementById('import').addEventListener('click', function () { fileInput.click(); });
+  fileInput.addEventListener('change', async function () {
+    var list = Array.prototype.slice.call(fileInput.files), incoming = [], skipped = 0, f, i;
+    fileInput.value = '';
+    try {
+      for (i = 0; i < list.length; i++) {
+        f = list[i];
+        if (/\.zip$/i.test(f.name)) {
+          var r = await readZip(await f.arrayBuffer());
+          incoming = incoming.concat(r.files); skipped += r.skipped;
+        } else if (/\.(html?|css|js)$/i.test(f.name)) {
+          incoming.push({ name: f.name, text: await f.text() });
+        } else skipped++;
+      }
+    } catch (err) { await info('Не удалось прочитать файл. Если это ZIP — проверьте, что он не повреждён.'); return; }
+    incoming = incoming.filter(function (x) { return validName(x.name); });
+    if (!incoming.length) { await info('Не найдено файлов .html, .css или .js с подходящими именами.\n' + NAME_HINT); return; }
+    var dup = incoming.filter(function (x) { return find(x.name); }).map(function (x) { return x.name; });
+    if (dup.length && !(await dialog('Файлы с такими именами уже есть и будут заменены:\n' + dup.join(', ') + '\n\nПродолжить?'))) return;
+    incoming.forEach(function (x) {
+      var ex = find(x.name);
+      if (ex) ex.text = x.text; else files.push(x);
+    });
+    active = find('index.html') ? 'index.html' : incoming[0].name;
+    previewPage = find('index.html') ? 'index.html' : (isHtml(active) ? active : previewPage);
+    refreshAll();
+    if (skipped) await info('Пропущено файлов другого типа (картинки и т.п.): ' + skipped + '. Редактор работает только с .html, .css и .js.');
+  });
+
+  load();
+  editor.value = find(active).text;
+  renderTabs(); renderSelect(); render();
+})();
+</script>
+</body>
+</html>
