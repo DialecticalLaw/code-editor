@@ -4,6 +4,9 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Редактор HTML / CSS / JS</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/codemirror.min.css">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/theme/material-darker.min.css">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/addon/hint/show-hint.min.css">
 <style>
   * { box-sizing: border-box; }
   html, body { height: 100%; margin: 0; }
@@ -20,6 +23,19 @@
   .tab.active { background: #1e1f26; color: #fff; box-shadow: inset 0 -2px #4c8bf5; }
   textarea { flex: 1; width: 100%; resize: none; border: 0; outline: none; padding: 12px; background: #1e1f26; color: #e8e8e8;
     font: 14px/1.5 Consolas, "Courier New", monospace; tab-size: 2; white-space: pre; overflow: auto; }
+  .CodeMirror {
+    flex: 1; height: auto; width: 100%; padding: 8px 0;
+    background: #1e1f26; color: #e8e8e8;
+    font: 14px/1.5 Consolas, "Courier New", monospace;
+  }
+  .CodeMirror-gutters { background: #1e1f26; border-right: 1px solid #333; }
+  .CodeMirror-linenumber { color: #697080; }
+  .CodeMirror-cursor { border-left: 1px solid #fff; }
+  .CodeMirror-selected { background: #35445c !important; }
+  .CodeMirror-focused .CodeMirror-selected { background: #35445c !important; }
+  .CodeMirror-hints { z-index: 200; background: #292d38; border: 1px solid #505667; }
+  .CodeMirror-hint { color: #eee; }
+  li.CodeMirror-hint-active { background: #4c8bf5; color: #fff; }
   .right { border-left: 1px solid #333; background: #fff; }
   .pbar { display: flex; gap: 8px; align-items: center; padding: 6px 10px; background: #2a2c36; }
   .pbar span { color: #aaa; font-size: 14px; }
@@ -44,6 +60,7 @@
   <button class="light" id="import">Загрузить</button>
   <button class="light" id="dl1">Скачать файл</button>
   <button id="zip">Скачать всё (ZIP)</button>
+  <button class="light" id="format" title="Форматировать код (Ctrl+Shift+F)">Форматировать</button>
   <button class="light" id="reset">Сбросить</button>
   <input type="file" id="fileInput" multiple accept=".html,.htm,.css,.js,.zip" hidden>
 </header>
@@ -70,6 +87,23 @@
   </div>
 </div>
 
+<script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/codemirror.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/mode/xml/xml.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/mode/javascript/javascript.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/mode/css/css.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/mode/htmlmixed/htmlmixed.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/addon/edit/closetag.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/addon/edit/closebrackets.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/addon/edit/matchbrackets.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/addon/hint/show-hint.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/addon/hint/xml-hint.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/addon/hint/html-hint.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/addon/hint/css-hint.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/addon/hint/javascript-hint.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/prettier/3.3.3/standalone.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/prettier/3.3.3/plugins/html.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/prettier/3.3.3/plugins/postcss.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/prettier/3.3.3/plugins/babel.js"></script>
 <script>
 (function () {
   var DEFAULTS = [
@@ -82,7 +116,25 @@
   var files, active, previewPage;
 
   var tabsEl = document.getElementById('tabs');
-  var editor = document.getElementById('editor');
+  var editorElement = document.getElementById('editor');
+  var editor = CodeMirror.fromTextArea(editorElement, {
+    lineNumbers: true,
+    theme: 'material-darker',
+    lineWrapping: false,
+    indentUnit: 2,
+    tabSize: 2,
+    indentWithTabs: false,
+    autoCloseBrackets: true,
+    matchBrackets: true,
+    autoCloseTags: { whenClosing: true, indentTags: true },
+    mode: 'htmlmixed',
+    extraKeys: {
+      'Ctrl-Space': 'autocomplete',
+      'Ctrl-Shift-F': function (cm) { formatCode(); },
+      'Tab': 'indentMore',
+      'Shift-Tab': 'indentLess'
+    }
+  });
   var preview = document.getElementById('preview');
   var pageSelect = document.getElementById('pageSelect');
   var fullBtn = document.getElementById('full');
@@ -158,13 +210,15 @@
   }
   function select(name) {
     active = name;
-    editor.value = find(name).text;
+    editor.setValue(find(name).text);
+    setEditorMode(name);
     if (isHtml(name)) previewPage = name;
     renderTabs(); renderSelect(); update();
   }
   function refreshAll() {
     if (!find(active)) active = files[0].name;
-    editor.value = find(active).text;
+    editor.setValue(find(active).text);
+    setEditorMode(active);
     renderTabs(); renderSelect(); update();
   }
 
@@ -216,17 +270,60 @@
   fullBtn.addEventListener('click', function () { setFull(!document.body.classList.contains('full')); });
   document.addEventListener('keydown', function (e) { if (e.key === 'Escape') setFull(false); });
 
+  function setEditorMode(name) {
+    var mode = /\\.html?$/i.test(name) ? 'htmlmixed' :
+      /\\.css$/i.test(name) ? 'css' : 'javascript';
+    editor.setOption('mode', mode);
+    editor.setOption('autoCloseTags', mode === 'htmlmixed' ?
+      { whenClosing: true, indentTags: true } : false);
+  }
+
+  async function formatCode() {
+    if (!window.prettier || !window.prettierPlugins) {
+      await info('Форматирование недоступно: не удалось загрузить Prettier. Проверьте подключение к интернету.');
+      return;
+    }
+    var parser = /\\.html?$/i.test(active) ? 'html' :
+      /\\.css$/i.test(active) ? 'css' : 'babel';
+    try {
+      var formatted = await prettier.format(editor.getValue(), {
+        parser: parser,
+        plugins: prettierPlugins,
+        semi: true,
+        singleQuote: true,
+        tabWidth: 2,
+        useTabs: false,
+        printWidth: 100
+      });
+      var cursor = editor.getCursor();
+      editor.setValue(formatted);
+      editor.setCursor(Math.min(cursor.line, editor.lineCount() - 1), cursor.ch);
+      editor.focus();
+    } catch (err) {
+      await info('Не удалось отформатировать код. Проверьте, нет ли в нём синтаксических ошибок.\\n' + (err.message || ''));
+    }
+  }
+  document.getElementById('format').addEventListener('click', formatCode);
+
   // ---------- Редактор ----------
-  editor.addEventListener('input', function () { find(active).text = editor.value; update(); });
-  editor.addEventListener('keydown', function (e) {
-    if (e.key === 'Tab') {
-      e.preventDefault();
-      var s = editor.selectionStart;
-      editor.value = editor.value.slice(0, s) + '  ' + editor.value.slice(editor.selectionEnd);
-      editor.selectionStart = editor.selectionEnd = s + 2;
-      find(active).text = editor.value; update();
+  editor.on('change', function () {
+    find(active).text = editor.getValue();
+    update();
+  });
+  editor.on('keyup', function (cm, e) {
+    if (!e.ctrlKey && !e.metaKey && !e.altKey &&
+        (/[\w<:.-]/.test(e.key) || e.key === ' ')) {
+      var mode = cm.getMode().name;
+      if (mode === 'htmlmixed' && (e.key === '<' || e.key === ' ' || e.key === ':')) {
+        CodeMirror.commands.autocomplete(cm, null, { completeSingle: false });
+      } else if (mode === 'css' && (e.key === ':' || e.key === ' ')) {
+        CodeMirror.commands.autocomplete(cm, null, { completeSingle: false });
+      } else if (mode === 'javascript' && (/[\w.$]/.test(e.key))) {
+        CodeMirror.commands.autocomplete(cm, null, { completeSingle: false });
+      }
     }
   });
+
 
   // ---------- Файлы ----------
   document.getElementById('add').addEventListener('click', async function () {
@@ -373,7 +470,7 @@
   });
 
   load();
-  editor.value = find(active).text;
+  editor.setValue(find(active).text);
   renderTabs(); renderSelect(); render();
 })();
 </script>
